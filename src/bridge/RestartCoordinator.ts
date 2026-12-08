@@ -11,6 +11,8 @@ import { IdentifyGate } from "./IdentifyGate";
 export const DEFAULT_RESTART_STEP_TIMEOUT_MS = 10 * 60 * 1000;
 /** Above the 60 second crash timeout of Pelican's Wings, which leaves a server offline if it exits again within it. */
 export const DEFAULT_MIN_RESTART_INTERVAL_MS = 65 * 1000;
+/** Time a stop gets on top of its drain timeout for the stop handshake and closing the connection. */
+export const STOP_GRACE_MS = 60 * 1000;
 
 export type RestartRoutine = (ctx: RestartContext) => Promise<void>;
 
@@ -254,9 +256,18 @@ export class RestartCoordinator {
         };
         this.deps.events.on('INSTANCE_CONNECTED', onConnected);
 
+        let stopTimer: ReturnType<typeof setTimeout> | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            await this.deps.stopCoordinator.stop(connection, true, timeoutMs);
+            // The drain inside stop() is bounded by timeoutMs; the grace covers the messages around it.
+            // Without a bound a stop that never returns hangs the whole routine (PLN-711).
+            const stopLimitMs = timeoutMs + STOP_GRACE_MS;
+            await Promise.race([
+                this.deps.stopCoordinator.stop(connection, true, timeoutMs),
+                new Promise<never>((_, reject) => {
+                    stopTimer = setTimeout(() => reject(new Error(`Stopping instance ${instanceID} did not finish within ${stopLimitMs}ms.`)), stopLimitMs);
+                }),
+            ]);
             await Promise.race([reconnected, new Promise<never>((_, reject) => {
                 timer = setTimeout(() => reject(new Error(`Instance ${instanceID} did not reconnect within ${timeoutMs}ms.`)), timeoutMs);
             })]);
@@ -264,6 +275,7 @@ export class RestartCoordinator {
             throw new RestartStepError('restart', instanceID, err);
         } finally {
             this.deps.events.off('INSTANCE_CONNECTED', onConnected);
+            clearTimeout(stopTimer);
             clearTimeout(timer);
         }
 

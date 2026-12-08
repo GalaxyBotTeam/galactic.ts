@@ -1,5 +1,6 @@
 import { Server } from "net-ipc";
 import { BridgeInstanceConnection } from "./BridgeInstanceConnection";
+import { ownDrainQueue } from "../transport/netIpcDrainQueue";
 
 export type BridgeServerEvents = {
     onInstanceConnected(connection: BridgeInstanceConnection): void;
@@ -23,6 +24,7 @@ export class BridgeServer {
 
     private listen(): void {
         this.server.on('connect', (connection, payload) => {
+            ownDrainQueue(connection);
             const id = payload?.id;
             const data = payload?.data as unknown;
             const dev = payload?.dev || false;

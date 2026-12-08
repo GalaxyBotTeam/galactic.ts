@@ -3,6 +3,7 @@ import { ClusterProcess } from "../cluster/ClusterProcess";
 import { Client } from "net-ipc";
 import { EventManager } from "../transport/EventManager";
 import { NetIpcClientTransport } from "../transport/NetIpcClientTransport";
+import { ownDrainQueue } from "../transport/netIpcDrainQueue";
 import { GatewayIntentsString } from "discord.js";
 import { ShardingUtil } from "../domain/ShardingUtil";
 import { ManagedInstanceConnectionStatus, createManagedInstanceState } from "../domain/ManagedInstanceState";
@@ -127,6 +128,8 @@ export class ManagedInstance extends BotInstance {
         if (status == NET_IPC_DISCONNECTED) {
             this.onBridgeLost();
         } else if (status == NET_IPC_READY) {
+            // Each connect brings a new socket.
+            ownDrainQueue(this.instance);
             // A stop the Bridge asked for belongs to the last connection; this one starts fresh.
             this.stopRequested = false;
             this.markConnected();

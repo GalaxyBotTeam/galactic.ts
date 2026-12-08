@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.1.1 (restarts no longer hang on a long-running Bridge)
+
+Update the Bridge; instances pick the fix up with their next update.
+
+### Fixed
+
+- `rollingReload` and `sequentialRestart` no longer stop for good at "restart" on a Bridge that has
+  run for days. net-ipc 2.2.2 shares one backpressure queue between all connections of a process,
+  so a write left behind by an instance that disconnected made every later `close()` wait forever,
+  including the one that ends a stopped instance's connection. Every connection now has a queue of
+  its own, settled in full on `drain` and rejected when its socket closes.
+- Closing the connection of a stopped instance gives up after 5 seconds and destroys the socket.
+- A restart step fails with `RestartStepError` if stopping the instance takes longer than the step
+  timeout plus 60 seconds, instead of waiting without end.
+
 ## 3.1.0 (events are handled once during a move)
 
 Update the Bridge and all instances together. An instance of an older version logs the new
