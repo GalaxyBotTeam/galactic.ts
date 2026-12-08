@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RestartContext, RestartCoordinator, RestartStepError } from '../../../src/bridge/RestartCoordinator';
+import { RestartContext, RestartCoordinator, RestartStepError, STOP_GRACE_MS } from '../../../src/bridge/RestartCoordinator';
 import { ClusterCalculator } from '../../../src/bridge/ClusterCalculator';
 import { BridgeInstanceConnection } from '../../../src/bridge/BridgeInstanceConnection';
 import { TypedEmitter } from '../../../src/general/TypedEmitter';
@@ -70,6 +70,21 @@ describe('RestartCoordinator', () => {
 
         await vi.advanceTimersByTimeAsync(1000);
         await assertion;
+    });
+
+    // PLN-711: a stop that never returned (net-ipc close() hanging) stopped the rolling reload for good.
+    it('restart rejects with RestartStepError when stop() never returns', async () => {
+        vi.useFakeTimers();
+        const { coordinator, stopCoordinator } = setup([fakeInstance(1)]);
+        stopCoordinator.stop.mockReturnValue(new Promise(() => {}));
+
+        const result = runWith(coordinator, ctx => ctx.restart(1), 1000);
+        const assertion = expect(result).rejects.toSatisfy((e: unknown) =>
+            e instanceof RestartStepError && e.step === 'restart' && /did not finish/.test(e.message));
+
+        await vi.advanceTimersByTimeAsync(1000 + STOP_GRACE_MS);
+        await assertion;
+        expect(coordinator.running).toBe(false);
     });
 
     it('restart of an instance that is no longer connected rejects at once', async () => {

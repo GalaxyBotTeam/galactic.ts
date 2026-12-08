@@ -7,6 +7,22 @@ import type { BridgeEvents } from "./Bridge";
 import { IdentifyGate } from "./IdentifyGate";
 
 export const DRAIN_POLL_INTERVAL_MS = 1000;
+/** How long closing the connection of a stopped instance may take before its socket is destroyed. */
+export const CLOSE_TIMEOUT_MS = 5000;
+
+/**
+ * Closes the connection, destroying it if the graceful close does not finish in time. net-ipc's close()
+ * waits for every write still queued for backpressure, which can be forever (PLN-711).
+ */
+export async function closeWithin(connection: BridgeInstanceConnection['connection'], reason: string, allowReconnect: boolean, timeoutMs = CLOSE_TIMEOUT_MS): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const closed = await Promise.race([
+        connection.close(reason, allowReconnect).then(() => true, () => true),
+        new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+    ]);
+    clearTimeout(timer);
+    if (!closed) connection.destroy(reason);
+}
 
 /** Ack-handshake + drain-wait poll for stopping one instance - was Bridge.stopInstance. */
 export class InstanceStopCoordinator {
@@ -58,7 +74,7 @@ export class InstanceStopCoordinator {
         this.events.emit('INSTANCE_STOP', connection);
 
         this.connectedInstances.delete(connection.connection.id);
-        await connection.connection.close('Instance stopped.', false);
+        await closeWithin(connection.connection, 'Instance stopped.', false);
     }
 
     /** Resolves once no cluster still has `connection` as its old connection; rejects after `timeoutMs` if given. */
@@ -89,6 +105,6 @@ export class InstanceStopCoordinator {
         this.events.emit('INSTANCE_STOP', connection);
 
         this.connectedInstances.delete(connection.connection.id);
-        await connection.connection.close('Instance stopped.', true);
+        await closeWithin(connection.connection, 'Instance stopped.', true);
     }
 }

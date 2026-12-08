@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DRAIN_POLL_INTERVAL_MS, InstanceStopCoordinator } from '../../../src/bridge/InstanceStopCoordinator';
+import { CLOSE_TIMEOUT_MS, DRAIN_POLL_INTERVAL_MS, InstanceStopCoordinator, closeWithin } from '../../../src/bridge/InstanceStopCoordinator';
 import { TypedEmitter } from '../../../src/general/TypedEmitter';
 
 const connection = { instanceID: 1 } as any;
@@ -40,5 +40,30 @@ describe('InstanceStopCoordinator.waitForDrain', () => {
 
         await vi.advanceTimersByTimeAsync(60_000);
         expect(settled).toBe(false);
+    });
+});
+
+describe('closeWithin', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('resolves without destroying when close() finishes', async () => {
+        const conn = { close: vi.fn().mockResolvedValue(true), destroy: vi.fn() } as any;
+
+        await closeWithin(conn, 'Instance stopped.', false);
+
+        expect(conn.close).toHaveBeenCalledWith('Instance stopped.', false);
+        expect(conn.destroy).not.toHaveBeenCalled();
+    });
+
+    // PLN-711: net-ipc's close() can wait forever for writes queued on other connections.
+    it('destroys the connection when close() does not finish in time', async () => {
+        const conn = { close: vi.fn().mockReturnValue(new Promise(() => {})), destroy: vi.fn() } as any;
+
+        const closed = closeWithin(conn, 'Instance stopped.', true);
+        await vi.advanceTimersByTimeAsync(CLOSE_TIMEOUT_MS);
+
+        await expect(closed).resolves.toBeUndefined();
+        expect(conn.destroy).toHaveBeenCalledWith('Instance stopped.');
     });
 });
