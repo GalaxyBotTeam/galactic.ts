@@ -19,6 +19,11 @@ export class ChildProcessLifecycle {
             this.forceKill(clusterProcess, reason);
         }
         await this.waitForExit(clusterProcess);
+        // A cluster that ends itself (the normal case when it moves to another instance) is gone
+        // just the same; listeners clean up per-cluster state on this event (forceKill emits its own).
+        if (selfDestructed) {
+            this.events.emit('PROCESS_KILLED', clusterProcess, reason, false);
+        }
     }
 
     private async requestSelfDestruct(clusterProcess: ClusterProcess, reason: string): Promise<boolean> {
