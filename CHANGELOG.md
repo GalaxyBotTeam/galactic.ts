@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.1.2 (PROCESS_KILLED fires for every stopped cluster again)
+
+Update the instances; the Bridge is not affected.
+
+### Fixed
+
+- `PROCESS_KILLED` fires again when a cluster answers `SELF_DESTRUCT` and exits on its own, which is
+  how a cluster leaves an instance during a move. Since 3.0.0 it only fired when the cluster had to
+  be SIGKILLed, so per-cluster state kept on this event (timers, cron jobs) outlived the process and
+  kept sending to it. After a clean exit the event comes once the process has exited, with
+  `processKilled` set to `false`.
+
 ## 3.1.1 (restarts no longer hang on a long-running Bridge)
 
 Update the Bridge; instances pick the fix up with their next update.
